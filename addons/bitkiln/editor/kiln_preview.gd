@@ -301,7 +301,7 @@ func _layout() -> void:
 	if _auto_fit and size.x > 0.0 and not _shown().is_empty():
 		var room := size - Vector2(GAP, GAP) * 2.0
 		var content1 := _content_size(1)
-		var fitting := maxi(1, floori(minf(room.x / content1.x, room.y / content1.y)))
+		var fitting := clampi(floori(minf(room.x / maxf(content1.x, 1.0), room.y / maxf(content1.y, 1.0))), 1, MAX_ZOOM)
 		if fitting != zoom:
 			zoom = fitting # lays out again
 			return

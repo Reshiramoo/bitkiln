@@ -6,12 +6,14 @@ const KilnDock := preload("editor/kiln_dock.gd")
 const ContextMenu := preload("editor/context_menu.gd")
 const PaletteImporter := preload("editor/palette_importer.gd")
 const RecipeInspector := preload("editor/recipe_inspector.gd")
+const PaletteDock := preload("editor/palette_dock.gd")
 
 var _library: Library
 var _dock: KilnDock
 var _context_menu: ContextMenu
 var _importer: PaletteImporter
 var _inspector: RecipeInspector
+var _palette_dock: PaletteDock
 var _refresh_queued := false
 
 
@@ -27,15 +29,24 @@ func _enter_tree() -> void:
 	_dock = KilnDock.new()
 	_dock.setup(self, _library)
 	add_dock(_dock)
+	_palette_dock = PaletteDock.new()
+	_palette_dock.setup()
+	add_dock(_palette_dock)
+	_palette_dock.saved.connect(_on_palette_saved)
 	_context_menu = ContextMenu.new()
 	_context_menu.library = _library
 	_context_menu.open = _dock.edit
+	_context_menu.open_palette = _palette_dock.open_palette
+	_context_menu.create_palette = _palette_dock.create_palette
 	_inspector.current_recipe = func() -> BitKilnRecipe: return _dock.get_recipe()
+	_inspector.open_palette = _palette_dock.open_palette
+	_inspector.ask_new_palette = _palette_dock.ask_new_palette
 	add_context_menu_plugin(EditorContextMenuPlugin.CONTEXT_SLOT_FILESYSTEM, _context_menu)
 
 	var filesystem := EditorInterface.get_resource_filesystem()
 	filesystem.filesystem_changed.connect(_queue_refresh)
 	filesystem.resources_reimported.connect(_library.on_resources_reimported)
+	filesystem.resources_reimported.connect(_palette_dock.on_resources_reimported)
 	EditorInterface.get_inspector().property_edited.connect(_on_property_edited)
 	# history_changed: every new edit; version_changed: undo and redo.
 	get_undo_redo().history_changed.connect(_dock.queue_preview)
@@ -50,11 +61,14 @@ func _exit_tree() -> void:
 	get_undo_redo().history_changed.disconnect(_dock.queue_preview)
 	EditorInterface.get_inspector().property_edited.disconnect(_on_property_edited)
 	var filesystem := EditorInterface.get_resource_filesystem()
+	filesystem.resources_reimported.disconnect(_palette_dock.on_resources_reimported)
 	filesystem.resources_reimported.disconnect(_library.on_resources_reimported)
 	filesystem.filesystem_changed.disconnect(_queue_refresh)
 	remove_context_menu_plugin(_context_menu)
 	remove_dock(_dock)
 	_dock.queue_free()
+	remove_dock(_palette_dock)
+	_palette_dock.queue_free()
 	remove_inspector_plugin(_inspector)
 	remove_import_plugin(_importer)
 
@@ -72,6 +86,12 @@ func _edit(object: Object) -> void:
 
 
 func _on_property_edited(_property: String) -> void:
+	_dock.queue_preview()
+
+
+## The preview reads palettes from their files, so it can show a palette edit right away,
+## before the recipe bakes again.
+func _on_palette_saved(_path: String) -> void:
 	_dock.queue_preview()
 
 

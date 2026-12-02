@@ -30,7 +30,8 @@ don't need the plugin, and the original art is never touched.
   terrain already set up.
 - **Bake Material**: freeze any CanvasItem shader (a hit flash, a dissolve, your own) into the PNG.
 - **Editor tools**: a dock with a live preview (side by side, lit by a light that follows the
-  mouse), bake status for every recipe, pixel-art import checks, and a Lospec palette importer.
+  mouse), bake status for every recipe, pixel-art import checks, a palette editor, and a Lospec
+  palette importer.
 
 ![The BitKiln dock: a recipe's source and its blue variant side by side, playing its Jelly animation](docs/images/dock.png)
 
@@ -76,6 +77,7 @@ canvas. Each section shows the ops behind its pictures.
   - [Noise and ramps](#noise-and-ramps)
 - [Autotiles](#autotiles)
 - [Editor tools](#editor-tools)
+  - [Palette editor](#palette-editor)
   - [Baking and auto bake](#baking-and-auto-bake)
   - [Import checks](#import-checks)
 - [Using recipes from code](#using-recipes-from-code)
@@ -264,6 +266,10 @@ Palette Swap reads palettes in two forms:
 - **One row** of replacements for the colors in the op's `base_palette`, in the same order. Lospec
   palettes work this way: BitKiln imports `.hex`, `.gpl` (GIMP, Aseprite) and `.pal` (JASC) files
   as one-row textures, so you can drop them straight into the project.
+
+Make and recolor them in the [Palette editor](#palette-editor): on a Palette Swap, **New Swap
+Palette** starts one from the source's colors (or a copy of the base palette) for you to
+recolor, and the preview follows every change.
 
 With more than one palette (or `keep_original` on), every palette makes its own **variant**, named
 after the palette's file: `slime.png` with `red.hex` and `blue.hex` bakes `slime_baked_red.png` and
@@ -727,7 +733,38 @@ every edit (including ones inside ops, gradients and curves), undo and redo.
 
 FileSystem dock: right-click images → **New BitKiln Recipe** (one per image) or **New Shared
 BitKiln Recipe** (one for all of them); a folder → **New BitKiln Canvas** (a recipe without a
-source, for generators); recipes → **Bake**.
+source, for generators); recipes → **Bake**; palettes → **Edit Palette**; an image → **New
+Palette from Image**.
+
+### Palette editor
+
+The **Palette** dock (bottom panel) edits the palette textures ops use: Palette Swap, Quantize,
+Dither, Shade, Particles and Random Sprite. They all read the same format, a texture with a row
+of colors per palette, so one palette works in all of them; a swap palette has two rows, the
+colors to find and their replacements.
+
+![The Palette dock: three rows of colors, one selected, with the color square and sliders beside them](docs/images/palette_editor.png)
+
+- **Open** a palette with **Edit Palette** on it in the FileSystem dock, the **Edit Palette**
+  button above an op's palette in the Inspector, by dropping the file on the dock, or from the
+  **Palette** menu. It opens PNG palettes (any number of rows) and `.hex`, `.gpl` and `.pal`
+  files (one row).
+- **Start** one from the **Palette** menu: empty, from an image's colors, or as a swap palette
+  (two rows of an image's colors, to recolor the second). In the Inspector, **New Palette**,
+  **New Base Palette** and **New Swap Palette** start one from the recipe's source colors (or
+  a copy of the base palette, for one-row swaps) and set it on the op.
+- **Edit**: click a color and change it with the color square, the sliders, the hex field or
+  the eyedropper. Drag colors to reorder them, within a row or to another one. The toolbar
+  adds, removes and moves colors; **Empty Slot** leaves a gap that keeps a swap palette's rows
+  lined up. The **Row** menu copies, adds, removes and sorts rows (by brightness or hue), or
+  adds a row of an image's colors (up to 64; more are reduced).
+- Changes **save as you go**, and recipes that use the palette bake again, so the preview
+  follows. The editor's **Undo** and **Redo** work as usual, even after switching palettes.
+  A palette changed in another program reloads.
+
+`.hex`, `.gpl` and `.pal` files hold one row without gaps; the dock says so when it can't save
+everything, and **Save As** writes a PNG instead. Reduce is the one color op without a palette:
+it picks its colors itself (a Palette output saves them, ready to open here).
 
 ### Baking and auto bake
 

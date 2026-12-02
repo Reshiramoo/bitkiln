@@ -259,6 +259,9 @@ func _outputs_exist(recipe: BitKilnRecipe) -> bool:
 
 
 func _bake_later(recipe_path: String) -> void:
+	# Deferred calls run while the editor flushes its message queue, where reimporting the
+	# outputs can't show its progress dialog: bake on the next frame instead.
+	await (Engine.get_main_loop() as SceneTree).process_frame
 	var recipe := load_recipe(recipe_path)
 	if recipe != null and get_status(recipe) != Status.BAKED:
 		await bake(recipe)

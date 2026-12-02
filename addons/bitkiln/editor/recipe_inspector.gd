@@ -2,14 +2,129 @@
 extends EditorInspectorPlugin
 ## Recipe helpers in the Inspector: a "Guess Frame Grid" button next to a recipe's Frames,
 ## on each output a checklist of the recipe's ops it uses, preset menus for ops that have
-## presets, and for ops that animate, how many frames they make and how long those play.
+## presets, for ops that animate, how many frames they make and how long those play, and
+## buttons to edit or start the palettes ops use.
+
+const Document := preload("palette_document.gd")
 
 var current_recipe: Callable # () -> BitKilnRecipe: the recipe shown in the BitKiln dock
+var open_palette: Callable # (path: String)
+var ask_new_palette: Callable # (suggested: String, rows: Array, done: Callable)
 
 
 func _can_handle(object: Object) -> bool:
 	return object is BitKilnRecipe or object is BitKilnOutput or object is BitKilnAnimate or object is BitKilnParticles \
-		or object is BitKilnFxSheet
+		or object is BitKilnFxSheet or object is BitKilnOp and not palette_properties(object).is_empty()
+
+
+## The properties of [param op] that hold palette textures.
+static func palette_properties(op: Object) -> PackedStringArray:
+	var names := PackedStringArray()
+	for property in op.get_property_list():
+		var name: String = property.name
+		if not "palette" in name:
+			continue
+		if property.type == TYPE_OBJECT and property.hint_string == "Texture2D" \
+				or property.type == TYPE_ARRAY and String(property.hint_string).ends_with("Texture2D"):
+			names.append(name)
+	return names
+
+
+## "Edit Palette" and "New Palette" buttons above the palette property [param property].
+func _add_palette_buttons(op: BitKilnOp, property: String) -> void:
+	var value: Variant = op.get(property)
+	var textures: Array[Texture2D] = []
+	if value is Texture2D:
+		textures.append(value)
+	elif value is Array:
+		for texture: Variant in value:
+			if texture is Texture2D:
+				textures.append(texture)
+	textures = textures.filter(func(t: Texture2D) -> bool: return not t.resource_path.is_empty() and not "::" in t.resource_path)
+	var box := HBoxContainer.new()
+	var icon_path := (get_script() as Script).resource_path.get_base_dir().path_join("../icons/palette.svg").simplify_path()
+	var icon := load(icon_path) as Texture2D if ResourceLoader.exists(icon_path) else null
+	var label := property.capitalize()
+	if textures.size() == 1:
+		var edit := Button.new()
+		edit.text = "Edit %s" % label.trim_suffix("s")
+		edit.icon = icon
+		edit.tooltip_text = "Open %s in the Palette dock" % textures[0].resource_path.get_file()
+		edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		edit.pressed.connect(func() -> void: open_palette.call(textures[0].resource_path))
+		box.add_child(edit)
+	elif textures.size() > 1:
+		var menu := MenuButton.new()
+		menu.text = "Edit Palette"
+		menu.flat = false
+		menu.icon = icon
+		menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for texture in textures:
+			menu.get_popup().add_item(texture.resource_path.get_file())
+		menu.get_popup().index_pressed.connect(func(i: int) -> void: open_palette.call(textures[i].resource_path))
+		box.add_child(menu)
+	var recipe: BitKilnRecipe = current_recipe.call() if current_recipe.is_valid() else null
+	var source := BitKilnBaker.load_source(recipe) if recipe != null and recipe.source != null else null
+	var swap_list := op is BitKilnPaletteSwap and property == "palettes"
+	var base: Texture2D = op.get("base_palette") if swap_list else null
+	var new := MenuButton.new()
+	new.text = "New %s" % ("Swap Palette" if swap_list else label.trim_suffix("s"))
+	new.flat = false
+	new.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var popup := new.get_popup()
+	if swap_list:
+		popup.add_item("Copy of the Base Palette, to Recolor", 1)
+		popup.set_item_disabled(popup.get_item_index(1), base == null)
+		popup.add_item("Two Rows from the Source's Colors (Find, Replace)", 0)
+	else:
+		popup.add_item("From the Source's Colors", 0)
+		popup.add_item("Empty", 2)
+	popup.set_item_disabled(popup.get_item_index(0), source == null)
+	popup.id_pressed.connect(func(id: int) -> void:
+		var rows: Array = []
+		match id:
+			0:
+				var colors := Document.colors_of(source)
+				rows = [colors, colors.duplicate()] if swap_list else [colors]
+			1:
+				rows = [_colors(base)]
+			2:
+				rows = [PackedColorArray([Color8(20, 16, 30), Color8(240, 236, 220)])]
+		var folder := recipe.resource_path.get_base_dir() if recipe != null and not recipe.resource_path.is_empty() else "res://"
+		var stem := recipe.source.resource_path.get_file().get_basename() if recipe != null and recipe.source != null else "palette"
+		var suffix := {"palettes": "_swap", "base_palette": "_base"}.get(property, "_palette")
+		ask_new_palette.call(folder.path_join(stem + suffix + ".png"), rows, func(path: String) -> void:
+			_assign_palette(op, property, path)))
+	box.add_child(new)
+	add_custom_control(box)
+
+
+## The colors of row 0 of [param texture].
+static func _colors(texture: Texture2D) -> PackedColorArray:
+	var colors := PackedColorArray()
+	for c in BitKilnPalette.load_colors(texture, 0):
+		colors.append(BitKilnBuffer.to_color(c))
+	return colors
+
+
+## Sets (or for lists, adds) the palette at [param path] on [param op], undoably.
+static func _assign_palette(op: BitKilnOp, property: String, path: String) -> void:
+	var texture := load(path) as Texture2D
+	if texture == null:
+		push_error("BitKiln: couldn't load %s; set it in the Inspector once it's imported." % path)
+		return
+	var old: Variant = op.get(property)
+	var value: Variant = texture
+	if old is Array:
+		var list: Array[Texture2D] = []
+		list.assign(old)
+		list.append(texture)
+		value = list
+	var undo := EditorInterface.get_editor_undo_redo()
+	undo.create_action("Set %s" % property.capitalize())
+	undo.add_do_property(op, property, value)
+	undo.add_undo_property(op, property, old)
+	undo.commit_action()
 
 
 ## A note under the property being parsed that keeps itself up to date with [param describe]
@@ -113,6 +228,9 @@ func _parse_begin(object: Object) -> void:
 
 func _parse_property(object: Object, _type: Variant.Type, name: String, _hint_type: PropertyHint, _hint_string: String,
 		_usage_flags: int, _wide: bool) -> bool:
+	if object is BitKilnOp and name in palette_properties(object) and open_palette.is_valid():
+		_add_palette_buttons(object, name)
+		return false
 	# Notes go before the property they're parsed with, so these land under Frame Count and Fps.
 	if (object is BitKilnAnimate or object is BitKilnParticles) and name == "loop" \
 			or object is BitKilnFxSheet and name == "timing":

@@ -1,12 +1,16 @@
 @tool
 extends EditorContextMenuPlugin
 ## FileSystem dock entries: "New BitKiln Recipe" on images (one each, or one shared by all
-## of them), "New BitKiln Canvas" on folders, "Bake" on recipes.
+## of them), "New BitKiln Canvas" on folders, "Bake" on recipes, "Edit Palette" on palette
+## files and "New Palette from Image" on images.
 
 const Library := preload("kiln_library.gd")
+const Document := preload("palette_document.gd")
 
 var library: Library
 var open: Callable # (recipe: BitKilnRecipe)
+var open_palette: Callable # (path: String)
+var create_palette: Callable # (path: String, rows: Array) -> bool
 
 
 func _popup_menu(paths: PackedStringArray) -> void:
@@ -32,6 +36,36 @@ func _popup_menu(paths: PackedStringArray) -> void:
 	if not recipes.is_empty():
 		add_context_menu_item("Bake" if recipes.size() == 1 else "Bake Recipes",
 			func(_selected: Array) -> void: _bake(recipes), theme.get_icon(&"ImageTexture", &"EditorIcons"))
+	var palette_icon := load(_icon_path("palette.svg")) as Texture2D if ResourceLoader.exists(_icon_path("palette.svg")) else null
+	if paths.size() == 1 and is_palette(paths[0]) and open_palette.is_valid():
+		add_context_menu_item("Edit Palette", func(_selected: Array) -> void: open_palette.call(paths[0]), palette_icon)
+	if images.size() == 1 and create_palette.is_valid():
+		add_context_menu_item("New Palette from Image", func(_selected: Array) -> void: _palette_from(images[0]), palette_icon)
+
+
+## Whether [param path] looks like a palette: a .hex, .gpl or .pal file, or a PNG at most 8
+## pixels tall (a row per palette, or a Lospec grid).
+static func is_palette(path: String) -> bool:
+	var extension := path.get_extension().to_lower()
+	if extension in Document.ONE_ROW:
+		return true
+	if extension != "png":
+		return false
+	var texture := load(path) as Texture2D if ResourceLoader.exists(path) else null
+	if texture == null:
+		return false
+	var size := texture.get_size()
+	return size.y <= 8 and size.x * size.y <= Document.MAX_PIXELS
+
+
+func _palette_from(image_path: String) -> void:
+	var image := BitKilnBaker.load_image_file(image_path)
+	if image == null:
+		image = BitKilnBaker.load_texture_image(load(image_path) as Texture2D)
+	if image == null:
+		push_error("BitKiln: couldn't read %s." % image_path)
+		return
+	create_palette.call(_free_path(image_path.get_basename() + "_palette", "png"), [Document.colors_of(image)])
 
 
 func _create_recipes(images: PackedStringArray) -> void:
