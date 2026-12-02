@@ -6,7 +6,7 @@ Draws a texture on top of the image (or behind it): stickers and accessories, da
 
 ## Description
 
-The texture is placed in every frame at its own size (no blurry scaling), at [align](#property-align) plus [offset](#property-offset), tiled across the frame, or stretched to it pixel by pixel. A texture cut into [texture_frames](#property-texture_frames) puts its frames on the image's frames in turn, so an animated overlay follows an animated sheet. Blend modes other than Normal and Behind only change pixels the image already has, keeping its shape.
+The texture is placed in every frame at its own size (no blurry scaling), at [align](#property-align) plus [offset](#property-offset), tiled across the frame, or stretched to it pixel by pixel. A texture cut into [texture_frames](#property-texture_frames) puts its frames on the image's frames in turn, so an animated overlay follows an animated sheet. Blend modes other than Normal, Behind and Erase only change pixels the image already has, keeping its shape.
 
 ## Properties
 
@@ -48,6 +48,7 @@ The texture is placed in every frame at its own size (no blurry scaling), at [al
 - **SCREEN** = `3`: Lightens the image's pixels.
 - **OVERLAY** = `4`: Darkens the dark parts and lightens the light parts: texture and contrast.
 - **ADD** = `5`: Adds light to the image's pixels.
+- **ERASE** = `6`: Cuts the texture's shape out of the image: bite marks, holes, broken pieces. Its colors don't matter, only its alpha.
 
 <a id="enum-layer"></a>
 ### enum Layer
@@ -137,4 +138,4 @@ Columns and rows of [texture](#property-texture). Frame 1 of the image gets the 
 <a id="method-mix"></a>
 ### int mix(top: int, bottom: int, mode: [Blend](#enum-blend), clip: bool = false) static
 
-`top` combined with `bottom` by `mode` (see [Blend](https://docs.godotengine.org/en/stable/classes/class_blend.html)(#enum-blend)). `clip` keeps Normal inside `bottom`'s pixels.
+`top` combined with `bottom` by `mode` (see [Blend](#enum-blend)). `clip` keeps Normal inside `bottom`'s pixels.

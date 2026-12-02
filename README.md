@@ -59,7 +59,11 @@ canvas. Each section shows the ops behind its pictures.
   - [Shading](#shading)
   - [Glow and blur](#glow-and-blur)
   - [Sprite sheets](#sprite-sheets)
+  - [Canvas and splitting](#canvas-and-splitting)
   - [Overlays](#overlays)
+  - [Gradient overlay](#gradient-overlay)
+  - [Scatter](#scatter)
+  - [Reflection](#reflection)
   - [Baking a material](#baking-a-material)
 - [Animation](#animation)
 - [Frame counts and speed](#frame-counts-and-speed)
@@ -79,6 +83,7 @@ canvas. Each section shows the ops behind its pictures.
 - [Troubleshooting](#troubleshooting)
 - [Limitations](#limitations)
 - [Support](#support)
+- [Running the tests](#running-the-tests)
 - [License](#license)
 
 ## Requirements
@@ -194,6 +199,8 @@ no longer writes are listed in the log for you to delete.
 | **Shape** | |
 | [BitKilnPad](docs/classes/BitKilnPad.md) | Adds transparent space around every frame, so outlines, shadows and glows have room. |
 | [BitKilnTrim](docs/classes/BitKilnTrim.md) | Cuts away empty space, by the same amount on every frame, keeping a margin if you like. |
+| [BitKilnCanvas](docs/classes/BitKilnCanvas.md) | Resizes the canvas of every frame or of the whole sheet: extends with transparent space or crops, by size and anchor, by edges or to a region (see [Canvas and splitting](#canvas-and-splitting)). |
+| [BitKilnSplit](docs/classes/BitKilnSplit.md) | Splits a sheet into separate files: one per frame, row, column or block of frames (see [Canvas and splitting](#canvas-and-splitting)). |
 | [BitKilnExtrude](docs/classes/BitKilnExtrude.md) | Grows frames with copies of their edge pixels, against bleeding in atlases and tile sets. |
 | [BitKilnTransform](docs/classes/BitKilnTransform.md) | Flips and quarter turns, per frame. |
 | [BitKilnRotate](docs/classes/BitKilnRotate.md) | RotSprite rotation by any angle, or a set of directions (see [Rotation](#rotation)). |
@@ -213,6 +220,9 @@ no longer writes are listed in the log for you to delete.
 | [BitKilnAdjust](docs/classes/BitKilnAdjust.md) | Hue, saturation, brightness, contrast and tint. |
 | [BitKilnGradientMap](docs/classes/BitKilnGradientMap.md) | Recolors by brightness through a Gradient: greyscale art into any color scheme. |
 | [BitKilnOverlay](docs/classes/BitKilnOverlay.md) | Draws a texture on top of the image or behind it, placed, tiled or stretched, with blend modes (see [Overlays](#overlays)). |
+| [BitKilnGradientOverlay](docs/classes/BitKilnGradientOverlay.md) | Washes a banded gradient over the sprite: light from above, a vignette, a hurt redness (see [Gradient overlay](#gradient-overlay)). |
+| [BitKilnScatter](docs/classes/BitKilnScatter.md) | Stamps a small texture at random spots on, around or anywhere over the sprite: cracks, moss, sparkles (see [Scatter](#scatter)). |
+| [BitKilnReflection](docs/classes/BitKilnReflection.md) | Mirrors the sprite below itself, squashed, tinted, fading and rippling, as on water or a polished floor (see [Reflection](#reflection)). |
 | [BitKilnMaterial](docs/classes/BitKilnMaterial.md) | Renders the image through a CanvasItem material (see [Baking a material](#baking-a-material)). |
 | **Animation** | |
 | [BitKilnAnimate](docs/classes/BitKilnAnimate.md) | Turns each frame into an animation from juice effects (see [Animation](#animation)). |
@@ -353,6 +363,9 @@ with an ordered pattern. Follow either with a Quantize to bring the colors into 
 - [BitKilnRepack](docs/classes/BitKilnRepack.md) rearranges frames into a new number of
   **Columns** (0 = one row), keeps a range (**First**, **Count**) and can **Skip Empty** frames:
   a 4×4 sheet into a strip, a strip into rows of 8, frames 5–8 as their own animation.
+- [BitKilnCanvas](docs/classes/BitKilnCanvas.md) with **Scope** on **Sheet** crops the sheet
+  itself; [BitKilnSplit](docs/classes/BitKilnSplit.md) cuts it into separate files (see
+  [Canvas and splitting](#canvas-and-splitting)).
 - A **Sprite Frames** output writes a `SpriteFrames` resource cut from the Color output. With
   **Per Row**, each row of frames becomes an animation, named by **Animation Names** (or
   `row_0`, `row_1`…). Rebaking rebuilds the same file, so scenes using it keep working.
@@ -369,6 +382,8 @@ It never scales the texture smoothly, so its pixels stay crisp.
 - **Blend**: **Normal** covers the image; turn on **Clip To Sprite** to draw only over the
   sprite's own pixels. **Behind** goes under the sprite. **Multiply**, **Screen**, **Overlay** and
   **Add** darken, lighten or texture the sprite's pixels and never draw outside them.
+  **Erase** cuts the texture's shape out of the image: bites, holes, broken corners (only its
+  alpha matters).
 - **Opacity** below 1 draws whole pixels in an ordered pattern (**Dither**), so no new colors
   appear; turn Dither off to mix colors instead.
 - **Texture Frames** cuts the texture into a grid: frame 1 of the image gets the texture's frame
@@ -377,6 +392,82 @@ It never scales the texture smoothly, so its pixels stay crisp.
 - **Layer** draws on the normal map instead, to add surface detail by hand after a Normal Map op.
 
 Like other ops, it takes a [mask](#masks), and the recipe bakes again when the texture changes.
+
+![A slime: plain, with a gradient overlay, a hurt gradient, scattered spots, sparkles around it, a bite erased and a reflection](docs/images/gallery/paint_ops.png)
+
+### Gradient overlay
+
+[BitKilnGradientOverlay](docs/classes/BitKilnGradientOverlay.md) washes a **Colors** gradient
+over the image in a few hard bands (**Steps**; 0 = smooth): light from above, shade at the feet,
+a vignette, a red flash rising from the bottom for a hurt frame. With no gradient it uses warm
+light at the top, nothing in the middle and cool shade at the bottom.
+
+- **Shape**: **Linear** runs along **Angle** (90 = top to bottom); **Radial** grows outward from
+  **Center** to **Radius**.
+- **Span**: **Sprite** stretches it across the box holding the sprite on every frame, so it
+  doesn't shimmer while the sprite moves; **Frame** across the whole frame.
+- The colors' alpha sets how strongly it shows. Partial alpha mixes colors, adding a shade or two
+  per band; follow with a [Quantize](docs/classes/BitKilnQuantize.md) to snap them to your
+  palette, or turn on **Dither Alpha** for an ordered pattern of whole pixels instead.
+  **Dither** blends the band edges through a pattern.
+- **Blend** and **Clip To Sprite** work as on [Overlay](#overlays); **Frame** limits it to one
+  frame, for a hurt flash.
+
+### Scatter
+
+[BitKilnScatter](docs/classes/BitKilnScatter.md) stamps a small **Texture** at random spots:
+cracks, moss, rust, bullet holes, sparkles on armour, stars around a sprite. The same **Seed**
+always gives the same spots.
+
+- **Place**: **On Sprite** keeps stamps **Inset** pixels inside the sprite's edge; **Around
+  Sprite** puts them in the empty space, at least Inset away from it; **Anywhere** is anywhere in
+  the frame. Stamps are centered on their spot, kept **Spacing** pixels apart, and always fit
+  inside the frame. **Count** is per frame (fewer when there isn't room).
+- **Texture Frames** cuts the texture into a grid, and each stamp picks one of its frames at
+  random; **Flip H** and **Flip V** flip stamps at random, for more variety.
+- **Spots**: **Same** keeps marks in place across an animation; **New** picks new spots each
+  frame, for sparkles that twinkle.
+- **Variants** above 1 makes that many versions with different spots, written as `_v1`, `_v2`…:
+  tiles that don't repeat, a set of damaged crates.
+- **Blend** works as on [Overlay](#overlays): Multiply stamps grime, Erase stamps holes.
+
+### Reflection
+
+[BitKilnReflection](docs/classes/BitKilnReflection.md) mirrors the sprite below itself, as on
+water, ice or a polished floor.
+
+- It hangs from a fixed **Ground** line, by default just below the lowest pixel of any frame,
+  so a jumping sprite's reflection moves away from it as it should. **Gap** leaves rows between.
+- **Squash** makes it shorter than the sprite; **Opacity** and **Fade** set how strongly it
+  shows and how fast it fades out; **Tint** colors it (its alpha is how much).
+- **Wave Amount** and **Wave Length** ripple its rows sideways; the ripple moves **Wave Cycles**
+  times through the frames, so whole numbers loop. Set Wave Amount to 0 for still water.
+- It fades with half-transparent pixels, for drawing over water tiles; **Dither** fades with
+  whole pixels instead.
+- With **Grow**, frames get taller to fit it; otherwise it is cut at the frame's edge.
+
+### Canvas and splitting
+
+[BitKilnCanvas](docs/classes/BitKilnCanvas.md) changes the canvas size without scaling.
+**Scope** picks every frame (the frames stay in their grid) or the whole sheet. **Resize** gives
+the new canvas as:
+
+- **Size**, with the old image placed by **Anchor**: (0.5, 0.5) centered, (0.5, 1) bottom middle,
+  so it grows upward or crops from the top;
+- **Edges**: pixels added (positive) or cut off (negative) on each side: `top -4` trims a
+  frame's top rows, `right 16` makes room for a sword swing;
+- **Region**: a rectangle to keep, in pixels; parts of it outside the image become transparent.
+
+On the whole sheet, a crop that lines up with the frame grid keeps the frames inside it: rows
+2–3 of a 4-row sheet stay a 2-row sheet. A crop that doesn't becomes a single image.
+
+[BitKilnSplit](docs/classes/BitKilnSplit.md) cuts a sheet into separate images, each written to
+its own files: **By** **Frames**, **Rows** (a walk cycle per direction), **Columns** or **Blocks**
+of frames (several characters on one sheet). **Names** names the pieces in order, so
+`hero.png` gives `hero_down.png`, `hero_left.png`…; missing names are `row_0`, `row_1`…
+**Skip Empty** leaves out empty pieces (names still count them), and **Keep Whole** also writes
+the whole sheet. Ops after the split run on every piece, and a Sprite Frames output makes one
+`SpriteFrames` per piece.
 
 ### Baking a material
 
@@ -692,9 +783,9 @@ returns a context per variant (see [BitKilnPaletteSwap](docs/classes/BitKilnPale
 | [BitKilnRecipe](docs/classes/BitKilnRecipe.md) | Source, ops and outputs. |
 | [BitKilnOutput](docs/classes/BitKilnOutput.md) | A file a recipe writes. |
 | [BitKilnOp](docs/classes/BitKilnOp.md) | Base class of ops. |
-| [BitKilnPad](docs/classes/BitKilnPad.md), [BitKilnTrim](docs/classes/BitKilnTrim.md), [BitKilnExtrude](docs/classes/BitKilnExtrude.md), [BitKilnTransform](docs/classes/BitKilnTransform.md), [BitKilnRotate](docs/classes/BitKilnRotate.md), [BitKilnScale](docs/classes/BitKilnScale.md), [BitKilnRepack](docs/classes/BitKilnRepack.md) | Shape ops. |
+| [BitKilnPad](docs/classes/BitKilnPad.md), [BitKilnTrim](docs/classes/BitKilnTrim.md), [BitKilnCanvas](docs/classes/BitKilnCanvas.md), [BitKilnSplit](docs/classes/BitKilnSplit.md), [BitKilnExtrude](docs/classes/BitKilnExtrude.md), [BitKilnTransform](docs/classes/BitKilnTransform.md), [BitKilnRotate](docs/classes/BitKilnRotate.md), [BitKilnScale](docs/classes/BitKilnScale.md), [BitKilnRepack](docs/classes/BitKilnRepack.md) | Shape ops. |
 | [BitKilnOutline](docs/classes/BitKilnOutline.md), [BitKilnShadow](docs/classes/BitKilnShadow.md), [BitKilnGlow](docs/classes/BitKilnGlow.md), [BitKilnBlur](docs/classes/BitKilnBlur.md), [BitKilnNormalMap](docs/classes/BitKilnNormalMap.md), [BitKilnShade](docs/classes/BitKilnShade.md) | Edge and light ops. |
-| [BitKilnPaletteSwap](docs/classes/BitKilnPaletteSwap.md), [BitKilnQuantize](docs/classes/BitKilnQuantize.md), [BitKilnReduce](docs/classes/BitKilnReduce.md), [BitKilnAdjust](docs/classes/BitKilnAdjust.md), [BitKilnGradientMap](docs/classes/BitKilnGradientMap.md), [BitKilnOverlay](docs/classes/BitKilnOverlay.md), [BitKilnMaterial](docs/classes/BitKilnMaterial.md) | Color ops. |
+| [BitKilnPaletteSwap](docs/classes/BitKilnPaletteSwap.md), [BitKilnQuantize](docs/classes/BitKilnQuantize.md), [BitKilnReduce](docs/classes/BitKilnReduce.md), [BitKilnAdjust](docs/classes/BitKilnAdjust.md), [BitKilnGradientMap](docs/classes/BitKilnGradientMap.md), [BitKilnOverlay](docs/classes/BitKilnOverlay.md), [BitKilnGradientOverlay](docs/classes/BitKilnGradientOverlay.md), [BitKilnScatter](docs/classes/BitKilnScatter.md), [BitKilnReflection](docs/classes/BitKilnReflection.md), [BitKilnMaterial](docs/classes/BitKilnMaterial.md) | Color ops. |
 | [BitKilnAnimate](docs/classes/BitKilnAnimate.md), [BitKilnMotion](docs/classes/BitKilnMotion.md) | Animation. |
 | [BitKilnParticles](docs/classes/BitKilnParticles.md) | Particles. |
 | [BitKilnShape](docs/classes/BitKilnShape.md), [BitKilnFxSheet](docs/classes/BitKilnFxSheet.md), [BitKilnRandomSprite](docs/classes/BitKilnRandomSprite.md), [BitKilnNoise](docs/classes/BitKilnNoise.md), [BitKilnRamp](docs/classes/BitKilnRamp.md) | Generators. |
@@ -738,6 +829,15 @@ returns a context per variant (see [BitKilnPaletteSwap](docs/classes/BitKilnPale
 Found a bug or have an idea? [Open an issue](https://github.com/Reshiramoo/bitkiln/issues) and mention
 your Godot and BitKiln versions. For anything else, email
 [support@reshiramoo.com](mailto:support@reshiramoo.com).
+
+## Running the tests
+
+The tests in `tests/` run headless against a throwaway project:
+
+```sh
+tests/run.sh /path/to/godot            # every test
+tests/run.sh /path/to/godot test_paint_ops
+```
 
 ## License
 

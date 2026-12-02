@@ -32,8 +32,10 @@ Every layer has the same size. [frames](#property-frames) splits them into equal
 |---|---|
 | [BitKilnContext](BitKilnContext.md) | [copy](#method-copy)() |
 | [BitKilnContext](BitKilnContext.md) | [create](#method-create)(image: [Image](https://docs.godotengine.org/en/stable/classes/class_image.html), frame_grid: Vector2i = Vector2i(1, 1)) static |
+| [BitKilnContext](BitKilnContext.md) | [cut](#method-cut)(rect: Rect2i, frame_grid: Vector2i = Vector2i(1, 1)) |
 | [BitKilnBuffer](BitKilnBuffer.md) | [get_layer](#method-get_layer)(layer_name: StringName) |
 | bool | [has_layer](#method-has_layer)(layer_name: StringName) |
+| String | [join_variant](#method-join_variant)(parent: String, child: String) static |
 | void | [remap_frames](#method-remap_frames)(new_frame_size: Vector2i, offset: Vector2i) |
 | void | [repeat_frame](#method-repeat_frame)(count: int) |
 | void | [reset_source_mapping](#method-reset_source_mapping)() |
@@ -154,6 +156,13 @@ A context holding `image` as its color layer, cut into `frame_grid`.
 
 ---
 
+<a id="method-cut"></a>
+### [BitKilnContext](BitKilnContext.md) cut(rect: Rect2i, frame_grid: Vector2i = Vector2i(1, 1))
+
+The part of every layer inside `rect` (in sheet pixels; parts outside the image are transparent), as a new context cut into `frame_grid`, with this one's variant, messages, extra data and source mapping.
+
+---
+
 <a id="method-get_layer"></a>
 ### [BitKilnBuffer](BitKilnBuffer.md) get_layer(layer_name: StringName)
 
@@ -165,6 +174,13 @@ The layer called `layer_name`, or `null`.
 ### bool has_layer(layer_name: StringName)
 
 Whether there's a layer called `layer_name`.
+
+---
+
+<a id="method-join_variant"></a>
+### String join_variant(parent: String, child: String) static
+
+A variant name for `child` made from the `parent` variant: "red_hat".
 
 ---
 

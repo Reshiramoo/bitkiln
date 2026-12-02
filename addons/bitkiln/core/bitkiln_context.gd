@@ -136,6 +136,35 @@ func remap_frames(new_frame_size: Vector2i, offset: Vector2i) -> void:
 	source_offset += Vector2(offset)
 
 
+## The part of every layer inside [param rect] (in sheet pixels; parts outside the image
+## are transparent), as a new context cut into [param frame_grid], with this one's variant,
+## messages, extra data and source mapping.
+func cut(rect: Rect2i, frame_grid := Vector2i.ONE) -> BitKilnContext:
+	var result := copy()
+	for layer_name: StringName in layers:
+		var src: BitKilnBuffer = layers[layer_name]
+		var dst := BitKilnBuffer.create(rect.size.x, rect.size.y)
+		var sp := src.pixels
+		var dp := dst.pixels
+		var x0 := maxi(rect.position.x, 0)
+		var x1 := mini(rect.end.x, src.width)
+		for y in rect.size.y:
+			var sy := rect.position.y + y
+			if sy < 0 or sy >= src.height:
+				continue
+			for sx in range(x0, x1):
+				dp[y * dst.width + sx - rect.position.x] = sp[sy * src.width + sx]
+		dst.pixels = dp
+		result.layers[layer_name] = dst
+	result.frames = frame_grid.maxi(1)
+	return result
+
+
+## A variant name for [param child] made from the [param parent] variant: "red_hat".
+static func join_variant(parent: String, child: String) -> String:
+	return child if parent.is_empty() else parent + "_" + child
+
+
 ## For ops that animate a still image: turns the single frame into a row of
 ## [param count] copies of it, in every layer. Does nothing when there are several frames.
 func repeat_frame(count: int) -> void:

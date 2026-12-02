@@ -8,8 +8,8 @@ extends BitKilnOp
 ## The texture is placed in every frame at its own size (no blurry scaling), at
 ## [member align] plus [member offset], tiled across the frame, or stretched to it pixel by
 ## pixel. A texture cut into [member texture_frames] puts its frames on the image's frames
-## in turn, so an animated overlay follows an animated sheet. Blend modes other than Normal
-## and Behind only change pixels the image already has, keeping its shape.
+## in turn, so an animated overlay follows an animated sheet. Blend modes other than Normal,
+## Behind and Erase only change pixels the image already has, keeping its shape.
 
 enum Placement {
 	PLACE, ## Once per frame, at [member align] and [member offset].
@@ -23,6 +23,7 @@ enum Blend {
 	SCREEN, ## Lightens the image's pixels.
 	OVERLAY, ## Darkens the dark parts and lightens the light parts: texture and contrast.
 	ADD, ## Adds light to the image's pixels.
+	ERASE, ## Cuts the texture's shape out of the image: bite marks, holes, broken pieces. Its colors don't matter, only its alpha.
 }
 enum Layer {
 	COLOR, ## The colors.
@@ -145,6 +146,9 @@ static func mix(top: int, bottom: int, mode: Blend, clip := false) -> int:
 				return BitKilnBuffer.blend(top, bottom)
 		Blend.BEHIND:
 			return BitKilnBuffer.blend(bottom, top)
+		Blend.ERASE:
+			var left := roundi(((bottom >> 24) & 0xFF) * (1.0 - ((top >> 24) & 0xFF) / 255.0))
+			return BitKilnBuffer.with_alpha(bottom, left)
 	var bottom_alpha := (bottom >> 24) & 0xFF
 	if bottom_alpha == 0:
 		return bottom
