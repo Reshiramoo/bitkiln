@@ -1,12 +1,13 @@
 @tool
 extends EditorDock
 ## The BitKiln dock: every recipe in the project with its bake status, a live preview of
-## the selected one (any source, variant, layer, number of ops or output), its output files,
-## import checks and the bake log. Recipes themselves are edited in the Inspector; the
-## preview follows every change.
+## the selected one (any source, variant, layer, number of ops or output) beside an
+## animation player for sheets, its output files, import checks and the bake log. Recipes
+## themselves are edited in the Inspector; the preview follows every change.
 
 const Library := preload("kiln_library.gd")
 const Preview := preload("kiln_preview.gd")
+const PaneRow := preload("pane_row.gd")
 
 enum Layer { COLOR, NORMAL, LIT }
 
@@ -20,34 +21,44 @@ var _library: Library
 var _recipe: BitKilnRecipe
 var _contexts: Array[BitKilnContext] = []
 
+var _split: SplitContainer
 var _filter: LineEdit
 var _tree: Tree
 var _bake_all: Button
-var _title: Label
+var _log_button: Button
+var _log_popup: PopupPanel
+var _log: RichTextLabel
 var _source_pick: OptionButton
 var _variant: OptionButton
 var _layer: OptionButton
 var _view: OptionButton
 var _ops: OptionButton
+var _show_player: Button
 var _grid: Button
 var _zoom_label: Label
-var _info: Label
+var _bake: Button
+var _outputs: MenuButton
+var _panes: PaneRow
+var _sheet_pane: Control
+var _preview: Preview
+var _placeholder: Label
+var _player_pane: VBoxContainer
+var _player: Preview
 var _play_bar: HBoxContainer
-var _animate: Button
 var _play: Button
 var _frame_slider: HSlider
 var _frame_label: Label
 var _fps: SpinBox
-var _length: Label # how long the frames play at the fps box's speed
+var _issues: VBoxContainer
+var _info: Label
+var _status_icon: TextureRect
+var _status: Label
+
+var _frame := 0 # the frame the player shows
+var _updating := false # setting controls from code, not the user
+var _autoplay := true # play when a sheet first shows up, until the user pauses
 var _synced_fps := 0.0 # the recipe's speed the fps box was last set to
 var _play_timer := Timer.new()
-var _preview: Preview
-var _placeholder: Label
-var _bake: Button
-var _outputs: MenuButton
-var _status: Label
-var _issues: VBoxContainer
-var _log: RichTextLabel
 var _timer := Timer.new()
 var _watch := Timer.new()
 var _signature := ""
@@ -60,7 +71,7 @@ func setup(plugin: EditorPlugin, library: Library) -> void:
 	_set_dock_icon(self, "bitkiln.svg")
 	layout_key = "bitkiln"
 	default_slot = DOCK_SLOT_BOTTOM
-	available_layouts = DOCK_LAYOUT_HORIZONTAL | DOCK_LAYOUT_FLOATING
+	available_layouts = DOCK_LAYOUT_ALL
 
 	_timer.one_shot = true
 	_timer.wait_time = PREVIEW_DELAY
@@ -70,16 +81,15 @@ func setup(plugin: EditorPlugin, library: Library) -> void:
 	_watch.autostart = true
 	_watch.timeout.connect(_check_for_edits)
 	add_child(_watch)
+	_play_timer.wait_time = 0.1
+	_play_timer.timeout.connect(func() -> void: _show_frame(_frame + 1))
+	add_child(_play_timer)
 
-	var split := HSplitContainer.new()
-	split.custom_minimum_size.y = 240.0
-	add_child(split)
-	split.add_child(_build_list())
-	var right := HSplitContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	split.add_child(right)
-	right.add_child(_build_preview())
-	right.add_child(_build_side())
+	_split = SplitContainer.new()
+	_split.custom_minimum_size.y = 240.0
+	add_child(_split)
+	_split.add_child(_build_list())
+	_split.add_child(_build_main())
 
 	_library.recipes_changed.connect(refresh_list)
 	_library.baked.connect(_on_baked)
@@ -87,9 +97,15 @@ func setup(plugin: EditorPlugin, library: Library) -> void:
 	_show_recipe(null)
 
 
+## Side docks are tall: the recipe list goes on top, the panes stack under it.
+func _update_layout(layout: int) -> void:
+	if _split != null:
+		_split.vertical = layout == DOCK_LAYOUT_VERTICAL
+
+
 func _build_list() -> Control:
 	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = 200.0
+	box.custom_minimum_size = Vector2(180.0, 120.0)
 	_filter = LineEdit.new()
 	_filter.placeholder_text = "Filter recipes"
 	_filter.clear_button_enabled = true
@@ -105,30 +121,115 @@ func _build_list() -> Control:
 		if item != null:
 			EditorInterface.edit_resource(_library.load_recipe(item.get_metadata(0))))
 	box.add_child(_tree)
+	var footer := HBoxContainer.new()
+	box.add_child(footer)
 	_bake_all = Button.new()
 	_bake_all.text = "Bake All Stale"
 	_bake_all.icon = _icon("Reload")
+	_bake_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bake_all.clip_text = true
 	_bake_all.tooltip_text = "Bake every recipe whose source, ops or outputs changed since it was last baked"
 	_bake_all.pressed.connect(_bake_stale)
-	box.add_child(_bake_all)
+	footer.add_child(_bake_all)
+	_log_button = Button.new()
+	_log_button.text = "Log"
+	_log_button.tooltip_text = "Bake log"
+	_log_button.pressed.connect(_show_log)
+	footer.add_child(_log_button)
+	_log_popup = PopupPanel.new()
+	_log = RichTextLabel.new()
+	_log.custom_minimum_size = Vector2(560.0, 240.0)
+	_log.scroll_following = true
+	_log.selection_enabled = true
+	_log.context_menu_enabled = true
+	_log_popup.add_child(_log)
+	box.add_child(_log_popup)
 	return box
 
 
-func _build_preview() -> Control:
+func _show_log() -> void:
+	_log_button.icon = null
+	var at := _log_button.get_screen_position() + Vector2(0.0, -248.0)
+	_log_popup.popup(Rect2i(Vector2i(at), Vector2i(560, 240)))
+
+
+func _build_main() -> Control:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.custom_minimum_size.x = 320.0
-	var bar := HBoxContainer.new()
-	box.add_child(bar)
-	_title = Label.new()
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.clip_text = true
-	bar.add_child(_title)
-	_source_pick = _option(bar, [], "Source to show (every source is baked)")
-	_variant = _option(bar, [], "Variant to show (palette swaps make one per palette)")
-	_layer = _option(bar, ["Color", "Normal", "Lit"], "Layer: the colors, the normal map, or the colors lit by a light that follows the mouse")
-	_view = _option(bar, ["Result", "Source", "Side by Side"], "Show the result, the source, or both")
-	_ops = _option(bar, [], "Preview the result after only the first ops, or as one of the outputs that leave ops out")
+	box.custom_minimum_size = Vector2(260.0, 160.0)
+	box.add_child(_build_toolbar())
+
+	_panes = PaneRow.new()
+	_panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_panes)
+	var background := EditorInterface.get_editor_theme().get_color(&"dark_color_2", &"Editor")
+	_sheet_pane = Control.new()
+	_sheet_pane.clip_contents = true
+	_sheet_pane.custom_minimum_size = Vector2(96.0, 64.0)
+	_panes.add_child(_sheet_pane)
+	_preview = Preview.new()
+	_preview.background = background
+	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview.zoom_changed.connect(func(zoom: int) -> void: _zoom_label.text = "%d×" % zoom)
+	_preview.frame_clicked.connect(func(index: int) -> void:
+		_set_playing(false)
+		_show_frame(index))
+	_preview.gui_input.connect(_on_preview_input)
+	_sheet_pane.add_child(_preview)
+	_placeholder = Label.new()
+	_placeholder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_placeholder.modulate = Color(1, 1, 1, 0.6)
+	_sheet_pane.add_child(_placeholder)
+	_panes.add_child(_build_player(background))
+
+	_issues = VBoxContainer.new()
+	box.add_child(_issues)
+	var footer := HBoxContainer.new()
+	box.add_child(footer)
+	_info = Label.new()
+	_info.modulate = Color(1, 1, 1, 0.7)
+	_info.clip_text = true
+	_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_info.mouse_filter = Control.MOUSE_FILTER_PASS
+	footer.add_child(_info)
+	_status_icon = TextureRect.new()
+	_status_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	footer.add_child(_status_icon)
+	_status = Label.new()
+	_status.mouse_filter = Control.MOUSE_FILTER_PASS
+	footer.add_child(_status)
+	_zoom_label.text = "%d×" % _preview.zoom
+	return box
+
+
+## What's shown on the left, how to view it on the right; wraps when the dock is narrow.
+func _build_toolbar() -> Control:
+	var bar := HFlowContainer.new()
+	var what := HBoxContainer.new()
+	bar.add_child(what)
+	_source_pick = _option(what, [], "Source to show (every source is baked)")
+	_variant = _option(what, [], "Variant to show (palette swaps make one per palette)")
+	_ops = _option(what, [], "Preview the result after only the first ops, or as one of the outputs that leave ops out")
+	_layer = _option(what, ["Color", "Normal", "Lit"], "Layer: the colors, the normal map, or the colors lit by a light that follows the mouse")
+	_view = _option(what, ["Result", "Source", "Side by Side"], "Show the result, the source, or both")
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(spacer)
+
+	var how := HBoxContainer.new()
+	bar.add_child(how)
+	_show_player = Button.new()
+	_show_player.icon = _icon("Animation")
+	_show_player.toggle_mode = true
+	_show_player.button_pressed = true
+	_show_player.flat = true
+	_show_player.tooltip_text = "Show the animation player next to the sheet"
+	_show_player.toggled.connect(func(_on: bool) -> void: _update_player())
+	how.add_child(_show_player)
 	_grid = Button.new()
 	_grid.icon = _icon("Grid")
 	_grid.toggle_mode = true
@@ -136,77 +237,78 @@ func _build_preview() -> Control:
 	_grid.flat = true
 	_grid.tooltip_text = "Show the frame grid"
 	_grid.toggled.connect(func(on: bool) -> void: _preview.show_grid = on)
-	bar.add_child(_grid)
-	_add_tool_button(bar, "ZoomLess", "Zoom out", func() -> void: _preview.zoom_by(-1))
+	how.add_child(_grid)
+	_add_tool_button(how, "ZoomLess", "Zoom out", func() -> void: _preview.zoom_by(-1))
 	_zoom_label = Label.new()
 	_zoom_label.custom_minimum_size.x = 32.0
 	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bar.add_child(_zoom_label)
-	_add_tool_button(bar, "ZoomMore", "Zoom in", func() -> void: _preview.zoom_by(1))
-	_add_tool_button(bar, "DistractionFree", "Zoom to fit", func() -> void: _preview.fit())
-
-	var stack := Control.new()
-	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(stack)
-	_preview = Preview.new()
-	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_preview.zoom_changed.connect(func(zoom: int) -> void: _zoom_label.text = "%d×" % zoom)
-	stack.add_child(_preview)
-	_placeholder = Label.new()
-	_placeholder.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_placeholder.modulate = Color(1, 1, 1, 0.6)
-	stack.add_child(_placeholder)
-
-	box.add_child(_build_play_bar())
-	_info = Label.new()
-	_info.modulate = Color(1, 1, 1, 0.7)
-	_info.clip_text = true
-	box.add_child(_info)
-	_zoom_label.text = "%d×" % _preview.zoom
-	return box
+	how.add_child(_zoom_label)
+	_add_tool_button(how, "ZoomMore", "Zoom in", func() -> void: _preview.zoom_by(1))
+	_add_tool_button(how, "DistractionFree", "Zoom to fit", func() -> void:
+		_preview.fit()
+		_player.fit())
+	how.add_child(VSeparator.new())
+	_bake = Button.new()
+	_bake.text = "Bake"
+	_bake.icon = _icon("ImageTexture")
+	_bake.tooltip_text = "Write this recipe's outputs"
+	_bake.pressed.connect(func() -> void:
+		if _recipe != null:
+			_library.bake(_recipe))
+	how.add_child(_bake)
+	_outputs = MenuButton.new()
+	_outputs.icon = _icon("Folder")
+	_outputs.flat = false
+	_outputs.tooltip_text = "Open this recipe's output files"
+	_outputs.about_to_popup.connect(_fill_outputs_menu)
+	_outputs.get_popup().id_pressed.connect(_on_output_chosen)
+	how.add_child(_outputs)
+	return bar
 
 
-## Animation controls: one frame at a time, play, scrub, frames per second.
-func _build_play_bar() -> Control:
+## The animation player: one frame at a time, fitted to its own pane, with its controls
+## right under it.
+func _build_player(background: Color) -> Control:
+	_player_pane = VBoxContainer.new()
+	_player_pane.add_theme_constant_override(&"separation", 2)
+	_player_pane.visible = false
+	_player = Preview.new()
+	_player.background = background
+	_player.show_grid = false
+	_player.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_player.custom_minimum_size.y = 48.0
+	_player.gui_input.connect(_on_preview_input)
+	_player_pane.add_child(_player)
+
 	_play_bar = HBoxContainer.new()
-	_play_bar.visible = false
-	_animate = Button.new()
-	_animate.icon = _icon("Animation")
-	_animate.toggle_mode = true
-	_animate.flat = true
-	_animate.tooltip_text = "Show one frame at a time, to play the sheet as an animation"
-	_animate.toggled.connect(func(on: bool) -> void:
-		_preview.frame = int(_frame_slider.value) if on else -1
-		_set_playing(on))
-	_play_bar.add_child(_animate)
+	_play_bar.add_theme_constant_override(&"separation", 2)
+	_player_pane.add_child(_play_bar)
 	_play = Button.new()
 	_play.icon = _icon("Play")
-	_play.toggle_mode = true
 	_play.flat = true
-	_play.tooltip_text = "Play / pause"
-	_play.toggled.connect(func(on: bool) -> void:
-		if on and not _animate.button_pressed:
-			_animate.button_pressed = true # plays too
-		else:
-			_set_playing(on))
+	_play.tooltip_text = "Play / pause (Space)"
+	_play.pressed.connect(func() -> void: _set_playing(_play_timer.is_stopped()))
 	_play_bar.add_child(_play)
-	_add_tool_button(_play_bar, "PagePrevious", "Previous frame", func() -> void: _step_frame(-1))
-	_add_tool_button(_play_bar, "PageNext", "Next frame", func() -> void: _step_frame(1))
+	_add_tool_button(_play_bar, "PagePrevious", "Previous frame (Left)", func() -> void:
+		_set_playing(false)
+		_show_frame(_frame - 1))
+	_add_tool_button(_play_bar, "PageNext", "Next frame (Right)", func() -> void:
+		_set_playing(false)
+		_show_frame(_frame + 1))
 	_frame_slider = HSlider.new()
 	_frame_slider.step = 1.0
+	_frame_slider.custom_minimum_size.x = 48.0
 	_frame_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_frame_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_frame_slider.value_changed.connect(func(value: float) -> void:
-		_frame_label.text = "%d / %d" % [int(value) + 1, int(_frame_slider.max_value) + 1]
-		if _animate.button_pressed:
-			_preview.frame = int(value))
+		if not _updating:
+			_set_playing(false)
+			_show_frame(int(value)))
 	_play_bar.add_child(_frame_slider)
 	_frame_label = Label.new()
-	_frame_label.custom_minimum_size.x = 56.0
+	_frame_label.custom_minimum_size.x = 40.0
 	_frame_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_frame_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_play_bar.add_child(_frame_label)
 	_fps = SpinBox.new()
 	_fps.min_value = 1.0
@@ -214,60 +316,80 @@ func _build_play_bar() -> Control:
 	_fps.value = 10.0
 	_fps.suffix = "fps"
 	_fps.step = 0.5
+	_fps.select_all_on_focus = true
 	_fps.tooltip_text = "Playback speed. Follows the recipe's animation (its op's or Sprite Frames output's fps); change it here to try another speed."
 	_fps.value_changed.connect(func(value: float) -> void:
 		_play_timer.wait_time = 1.0 / value
-		_update_length())
+		_update_frame_label())
 	_play_bar.add_child(_fps)
-	_length = Label.new()
-	_length.custom_minimum_size.x = 48.0
-	_length.modulate = Color(1, 1, 1, 0.7)
-	_length.tooltip_text = "How long the frames last at this speed"
-	_play_bar.add_child(_length)
-	_play_timer.wait_time = 0.1
-	_play_timer.timeout.connect(func() -> void: _step_frame(1))
-	add_child(_play_timer)
-	return _play_bar
+	return _player_pane
+
+
+## Space plays or pauses, Left and Right step through the frames.
+func _on_preview_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or not _player_pane.visible:
+		return
+	match key.keycode:
+		KEY_SPACE:
+			_set_playing(_play_timer.is_stopped())
+		KEY_LEFT, KEY_RIGHT:
+			_set_playing(false)
+			_show_frame(_frame + (1 if key.keycode == KEY_RIGHT else -1))
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 func _set_playing(on: bool) -> void:
-	_play.set_pressed_no_signal(on)
-	_play.icon = _icon("Pause" if on else "Play")
-	if on and _animate.button_pressed:
+	if on and _player_pane.visible:
 		_play_timer.start()
 	else:
 		_play_timer.stop()
+	if _play_timer.is_stopped() and not on:
+		_autoplay = false
+	_play.icon = _icon("Pause" if not _play_timer.is_stopped() else "Play")
 
 
-func _step_frame(step: int) -> void:
-	var count := int(_frame_slider.max_value) + 1
-	if count <= 1:
-		return
-	if not _animate.button_pressed:
-		_animate.set_pressed_no_signal(true)
-	_frame_slider.value = posmod(int(_frame_slider.value) + step, count)
-	_preview.frame = int(_frame_slider.value)
-
-
-## Shows the play bar for sheets, keeping the frame shown inside the new frame count.
-func _update_play_bar() -> void:
+## Shows frame [param index] (wrapping around) in the player, and outlines it on the sheet.
+func _show_frame(index: int) -> void:
 	var count := _preview.get_frame_count()
-	_play_bar.visible = count > 1
 	if count <= 1:
-		_animate.button_pressed = false
-		_frame_slider.max_value = 0.0
 		return
-	_frame_slider.max_value = count - 1
-	_frame_slider.value = mini(int(_frame_slider.value), count - 1)
-	_frame_label.text = "%d / %d" % [int(_frame_slider.value) + 1, count]
-	_update_length()
-	if _animate.button_pressed:
-		_preview.frame = int(_frame_slider.value)
+	_frame = posmod(index, count)
+	_player.frame = _frame
+	_preview.highlight = _frame if _player_pane.visible else -1
+	_frame_slider.set_value_no_signal(_frame)
+	_update_frame_label()
 
 
-func _update_length() -> void:
-	if _length != null:
-		_length.text = "%.2f s" % ((_frame_slider.max_value + 1.0) / _fps.value)
+func _update_frame_label() -> void:
+	var count := _preview.get_frame_count()
+	_frame_label.text = "%d/%d" % [_frame + 1, count]
+	_frame_label.tooltip_text = "Frame %d of %d: %.2f s at %s fps" % [_frame + 1, count, count / _fps.value, _fps.value]
+
+
+## Shows the player when the result has frames, and sizes the panes to what they show.
+func _update_player() -> void:
+	var count := _preview.get_frame_count()
+	var show := count > 1 and _show_player.button_pressed
+	_show_player.visible = count > 1
+	_player_pane.visible = show
+	_updating = true
+	_frame_slider.max_value = maxi(count - 1, 0)
+	_updating = false
+	_sheet_pane.set_meta(&"content", _preview.content_size())
+	if show:
+		_show_frame(_frame)
+		_player_pane.set_meta(&"content", _player.content_size()) # one frame
+		_player_pane.set_meta(&"extra", Vector2(0.0, _play_bar.get_combined_minimum_size().y + 2.0))
+		if _autoplay and _play_timer.is_stopped():
+			_set_playing(true)
+	else:
+		_preview.highlight = -1
+		_play_timer.stop()
+		_play.icon = _icon("Play")
+	_panes.queue_sort()
 
 
 ## Sets the fps box to the speed of the recipe's animation when that speed changes, keeping
@@ -284,42 +406,6 @@ func _sync_fps() -> void:
 	if not is_equal_approx(recipe_fps, _synced_fps):
 		_synced_fps = recipe_fps
 		_fps.value = recipe_fps
-
-
-func _build_side() -> Control:
-	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = 240.0
-	var row := HBoxContainer.new()
-	box.add_child(row)
-	_bake = Button.new()
-	_bake.text = "Bake"
-	_bake.icon = _icon("ImageTexture")
-	_bake.tooltip_text = "Write this recipe's outputs"
-	_bake.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bake.pressed.connect(func() -> void:
-		if _recipe != null:
-			_library.bake(_recipe))
-	row.add_child(_bake)
-	_outputs = MenuButton.new()
-	_outputs.text = "Outputs"
-	_outputs.icon = _icon("Folder")
-	_outputs.flat = false
-	_outputs.tooltip_text = "Open this recipe's output files"
-	_outputs.about_to_popup.connect(_fill_outputs_menu)
-	_outputs.get_popup().id_pressed.connect(_on_output_chosen)
-	row.add_child(_outputs)
-	_status = Label.new()
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_status)
-	_issues = VBoxContainer.new()
-	box.add_child(_issues)
-	_log = RichTextLabel.new()
-	_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log.scroll_following = true
-	_log.selection_enabled = true
-	_log.context_menu_enabled = true
-	box.add_child(_log)
-	return box
 
 
 ## Shows [param recipe] (when it's a saved recipe or null) and makes the dock visible.
@@ -375,24 +461,33 @@ func refresh_list() -> void:
 func _show_recipe(recipe: BitKilnRecipe) -> void:
 	_recipe = recipe
 	_synced_fps = 0.0
+	_frame = 0
+	_autoplay = true
 	_signature = BitKilnBaker.edit_signature(recipe) if recipe != null else ""
 	_contexts.clear()
 	_variant.clear()
 	_source_pick.clear()
 	_rebuild_ops()
-	_title.text = recipe.resource_path.get_file() if recipe != null else ""
 	_bake.disabled = recipe == null
+	_outputs.disabled = recipe == null
 	if recipe == null:
-		_preview.set_images(null, null, null, Vector2i.ONE, Vector2i.ONE, true)
-		_update_play_bar()
+		_clear_preview("Select a recipe, or right-click an image in the FileSystem dock and choose New BitKiln Recipe (or a folder for a blank canvas to draw on).")
 		_source_pick.visible = false
-		_placeholder.text = "Select a recipe, or right-click an image in the FileSystem dock and choose New BitKiln Recipe (or a folder for a blank canvas to draw on)."
-		_placeholder.visible = true
-		_info.text = ""
+		_variant.visible = false
 		_update_status()
 		return
 	_update_preview(true)
 	_update_status()
+
+
+func _clear_preview(message: String) -> void:
+	_preview.set_images(null, null, null, Vector2i.ONE, Vector2i.ONE, true)
+	_player.set_images(null, null, null, Vector2i.ONE, Vector2i.ONE, true)
+	_update_player()
+	_placeholder.text = message
+	_placeholder.visible = true
+	_info.text = ""
+	_info.tooltip_text = ""
 
 
 func _update_preview(refit := false) -> void:
@@ -411,11 +506,7 @@ func _update_preview(refit := false) -> void:
 	_contexts = BitKilnBaker.run(_recipe, op_count, source_index, skip)
 	var elapsed := (Time.get_ticks_usec() - started) / 1000.0
 	if _contexts.is_empty():
-		_preview.set_images(null, null, null, Vector2i.ONE, Vector2i.ONE, true)
-		_update_play_bar()
-		_placeholder.text = "Couldn't read %s." % _recipe.get_naming_path(source_index)
-		_placeholder.visible = true
-		_info.text = ""
+		_clear_preview("Couldn't read %s." % _recipe.get_naming_path(source_index))
 		return
 	_placeholder.visible = false
 
@@ -433,15 +524,19 @@ func _update_preview(refit := false) -> void:
 	var context := _contexts[selected]
 	var layer := _layer.selected
 	var normal := context.get_layer(BitKilnContext.NORMAL)
-	var shown := normal if layer == Layer.NORMAL and normal != null else context.color
+	var shown := (normal if layer == Layer.NORMAL and normal != null else context.color).to_texture()
+	var normal_texture := normal.to_texture() if normal != null else null
 	var source := BitKilnBaker.load_source(_recipe, source_index)
-	_preview.lit = layer == Layer.LIT
+	for preview: Preview in [_preview, _player]:
+		preview.lit = layer == Layer.LIT
 	_preview.view = _view.selected
-	_preview.set_images(ImageTexture.create_from_image(source) if source != null else null, shown.to_texture(),
-		normal.to_texture() if normal != null else null, _source_grid(source), context.frames, refit)
-	_update_play_bar()
+	_preview.set_images(ImageTexture.create_from_image(source) if source != null else null, shown,
+		normal_texture, _source_grid(source), context.frames, refit)
+	_player.set_images(null, shown, normal_texture, Vector2i.ONE, context.frames, refit)
+	_update_player()
 
 	var notes := PackedStringArray()
+	notes.append(_recipe.resource_path.get_file().get_basename() if not _recipe.resource_path.is_empty() else "Unsaved recipe")
 	notes.append("%d×%d" % [context.width, context.height])
 	if context.frames != Vector2i.ONE:
 		notes.append("%d×%d frames of %d×%d" % [context.frames.x, context.frames.y, context.frame_size.x, context.frame_size.y])
@@ -540,23 +635,31 @@ func _on_output_chosen(id: int) -> void:
 func _update_status() -> void:
 	for child in _issues.get_children():
 		child.queue_free()
+	_status.tooltip_text = ""
 	if _recipe == null:
 		_status.text = ""
+		_status_icon.texture = null
 		return
 	if _recipe.resource_path.is_empty() or "::" in _recipe.resource_path:
-		_status.text = "Save the recipe as its own .tres file to bake it."
+		_status.text = "Save as its own .tres to bake"
+		_status_icon.texture = _icon("StatusWarning")
 		_bake.disabled = true
 		return
 	_bake.disabled = false
-	match _library.get_status(_recipe):
+	var status := _library.get_status(_recipe)
+	_status_icon.texture = _icon({Library.Status.BAKED: "StatusSuccess", Library.Status.ERROR: "StatusError"}.get(status, "StatusWarning"))
+	match status:
 		Library.Status.NEVER:
-			_status.text = "Not baked yet."
+			_status.text = "Not baked yet"
 		Library.Status.BAKED:
-			_status.text = "Up to date."
+			_status.text = "Up to date"
 		Library.Status.STALE:
-			_status.text = "Changed since the last bake." + (" Bakes when the source is reimported." if _recipe.auto_bake else "")
+			_status.text = "Changed since the last bake"
+			if _recipe.auto_bake:
+				_status.tooltip_text = "Bakes when the source is reimported."
 		Library.Status.ERROR:
-			_status.text = "The last bake failed; see the log."
+			_status.text = "The last bake failed"
+			_status.tooltip_text = "See the bake log (the button under the recipe list)."
 	for issue in _library.get_import_issues(_recipe):
 		var row := HBoxContainer.new()
 		var label := Label.new()
@@ -585,6 +688,7 @@ func _on_baked(recipe_path: String, result: BitKilnBaker.Result) -> void:
 		_log.append_text(head + ("%d file%s written" % [written, "" if written == 1 else "s"] if written > 0 else "up to date") + "\n")
 	for error in result.errors:
 		_log.append_text("%s[color=#%s]%s[/color]\n" % [head, theme.get_color(&"error_color", &"Editor").to_html(false), error])
+		_log_button.icon = _icon("StatusError")
 	for warning in result.warnings:
 		_log.append_text("%s[color=#%s]%s[/color]\n" % [head, theme.get_color(&"warning_color", &"Editor").to_html(false), warning])
 	refresh_list()

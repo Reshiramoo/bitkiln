@@ -33,7 +33,7 @@ don't need the plugin, and the original art is never touched.
   mouse), bake status for every recipe, pixel-art import checks, a palette editor, and a Lospec
   palette importer.
 
-![The BitKiln dock: a recipe's source and its blue variant side by side, playing its Jelly animation](docs/images/dock.png)
+![The BitKiln dock: the recipe list; a slime's source beside its blue variant's Jelly sheet, the playing frame outlined; the animation player on the right](docs/images/dock.png)
 
 | Animate: Jelly | Particles: Fire | FX sheet: Impact | Animate: Death Dissolve |
 |---|---|---|---|
@@ -723,13 +723,27 @@ The **BitKiln** dock (bottom panel):
 
 | Area | What it does |
 |---|---|
-| **Recipe list** | Every recipe in the project, with its status: up to date, changed since the last bake, or failed. Filter by name; double-click to inspect. **Bake All Stale** bakes every recipe that isn't up to date. |
-| **Play bar** | Under the preview, for sheets: show one frame at a time, play and pause, step, scrub, and set the speed (taken from the recipe's Sprite Frames output when it has one). |
-| **Preview** | The selected recipe's result, at whole-number zoom on a checkerboard of whole sprite pixels. Menus pick the source, the variant, the layer (**Color**, **Normal**, **Lit**), the view (**Result**, **Source**, **Side by Side**) and how many ops to apply ("Up to 2: Outline", or "As Output 2"), to see the stack step by step. The wheel or a pinch zooms at the cursor; drag, two-finger scroll or Shift+wheel pans; the grid button shows frame edges. Size, frame size, color count, warnings and time per run appear underneath. |
-| **Side panel** | **Bake**; **Outputs**, which lists the recipe's files to open them (or their folder in your file manager); the recipe's status, import checks and the bake log. |
+| **Recipe list** | Every recipe in the project, with its status: up to date, changed since the last bake, or failed. Filter by name; double-click to inspect. **Bake All Stale** bakes every recipe that isn't up to date; **Log** shows what each bake wrote, and turns red when one fails. |
+| **Toolbar** | Menus pick the source, the variant, how many ops to apply ("Up to 2: Outline", or "As Output 2", to see the stack step by step), the layer (**Color**, **Normal**, **Lit**) and the view (**Result**, **Source**, **Side by Side**). On the right: show or hide the player, the frame grid, zoom, **Bake**, and the recipe's output files (to open them, or their folder in your file manager). |
+| **Preview** | The selected recipe's result, at whole-number zoom on a checkerboard of whole sprite pixels, fitted to its pane until you zoom. The wheel or a pinch zooms at the cursor; drag, two-finger scroll or Shift+wheel pans. On a sheet, the frame playing is outlined; click a frame to show it in the player. |
+| **Player** | Next to the preview when the result has frames: one frame at a time, fitted to its own pane, with play and pause, step, scrub and speed right under it (the speed comes from the recipe's animation). Space plays or pauses, Left and Right step. |
+| **Footer** | Size, frames, color count, warnings and time per run; the recipe's status; import checks with a **Fix** button. |
+
+The preview and the player share the dock by what they show: a wide sheet gets a wide pane and a
+square frame a square one, side by side in the bottom panel or stacked in a tall floating window
+or side dock, so neither needs resizing the window to fit.
 
 Inspecting a recipe shows it in the dock. Recipes are edited in the Inspector; the preview follows
 every edit (including ones inside ops, gradients and curves), undo and redo.
+
+Op properties that are easier to set by eye get visual editors next to their numbers: the four
+**edges** of Pad and Canvas around a box (link them to change all four), a frame to click for
+**anchors**, **aligns** and **centers** (snapping to the corners, edge middles and middle), dials
+for **angles** and **directions** (snapping to 15° and to the eight directions), a pixel grid for
+**offsets** like a shadow's, and a ball to click where Shade's **light** should hit. Drag to set
+a value; hold Shift to stop snapping.
+
+![The visual editors: Pad's edges, Canvas's anchor, Shadow's offset, Shade's light direction and Gradient Overlay's angle](docs/images/inspector_editors.png)
 
 FileSystem dock: right-click images → **New BitKiln Recipe** (one per image) or **New Shared
 BitKiln Recipe** (one for all of them); a folder → **New BitKiln Canvas** (a recipe without a

@@ -30,6 +30,8 @@ void fragment() {
 """
 
 signal zoom_changed(zoom: int)
+## A frame of the result sheet was clicked (without dragging).
+signal frame_clicked(index: int)
 
 var view := View.RESULT:
 	set(value):
@@ -48,6 +50,16 @@ var zoom := 4:
 		zoom = clampi(value, 1, MAX_ZOOM)
 		_layout()
 		zoom_changed.emit(zoom)
+## The frame outlined on the whole sheet, or -1 for none.
+var highlight := -1:
+	set(value):
+		highlight = value
+		_overlay.queue_redraw()
+## Filled behind everything, to set the pane apart.
+var background := Color(0, 0, 0, 0):
+	set(value):
+		background = value
+		queue_redraw()
 ## The frame shown (counted row by row from 0), or -1 for the whole sheet.
 var frame := -1:
 	set(value):
@@ -61,6 +73,7 @@ var _source_frames := Vector2i.ONE
 var _result_frames := Vector2i.ONE
 var _pan := Vector2.ZERO
 var _dragging := false
+var _dragged := 0.0 # how far the mouse moved since the button went down
 var _magnify := 1.0 # pinch gathered toward the next zoom step
 var _source_rect := TextureRect.new()
 var _result_rect := TextureRect.new()
@@ -119,6 +132,11 @@ func get_frame_count() -> int:
 	return _result_frames.x * _result_frames.y if _result != null else 0
 
 
+## The size of what's shown at 1× zoom.
+func content_size() -> Vector2:
+	return _content_size(1)
+
+
 ## Zooms in or out by [param steps]; stops fitting to the panel's size.
 func zoom_by(steps: int) -> void:
 	_auto_fit = false
@@ -130,7 +148,7 @@ func fit() -> void:
 	var content := _content_size(1)
 	if content.x <= 0.0 or content.y <= 0.0 or size.x <= 0.0:
 		return
-	var room := size - Vector2(GAP, GAP) * 2.0
+	var room := size - Vector2.ONE * _margin() * 2.0
 	_pan = Vector2.ZERO
 	_auto_fit = true
 	zoom = maxi(1, floori(minf(room.x / content.x, room.y / content.y)))
@@ -186,10 +204,17 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 		elif mouse.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
 			_dragging = mouse.pressed
+			if mouse.pressed:
+				_dragged = 0.0
+			elif mouse.button_index == MOUSE_BUTTON_LEFT and _dragged < 4.0:
+				var index := _frame_at(mouse.position)
+				if index >= 0:
+					frame_clicked.emit(index)
 			accept_event()
 	var motion := event as InputEventMouseMotion
 	if motion != null:
 		if _dragging:
+			_dragged += motion.relative.length()
 			_pan += motion.relative
 			_auto_fit = false
 			_layout()
@@ -198,7 +223,20 @@ func _gui_input(event: InputEvent) -> void:
 			_lit_material.set_shader_parameter(&"light_uv", _region.position + uv * _region.size)
 
 
+## The result frame under [param at], or -1.
+func _frame_at(at: Vector2) -> int:
+	if frame >= 0 or not _result_rect.visible or _result == null or get_frame_count() <= 1:
+		return -1
+	var uv := (at - _result_rect.position) / _result_rect.size
+	if uv.x < 0.0 or uv.y < 0.0 or uv.x >= 1.0 or uv.y >= 1.0:
+		return -1
+	var cell := Vector2i(uv * Vector2(_result_frames))
+	return cell.y * _result_frames.x + cell.x
+
+
 func _draw() -> void:
+	if background.a > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), background)
 	for rect: TextureRect in [_source_rect, _result_rect]:
 		if rect.visible and rect.texture != null:
 			var pixel := zoom * (_source_scale if rect == _source_rect else 1)
@@ -230,8 +268,15 @@ func _draw_checker(area: Rect2, cell: int) -> void:
 
 
 func _draw_overlay() -> void:
-	if not show_grid:
-		return
+	if show_grid:
+		_draw_grid()
+	if highlight >= 0 and frame < 0 and _result_rect.visible and highlight < get_frame_count():
+		var cell := _result_rect.size / Vector2(_result_frames)
+		var at := _result_rect.position + Vector2(highlight % _result_frames.x, highlight / _result_frames.x) * cell
+		_overlay.draw_rect(Rect2(at, cell).grow(1.0), Color(1.0, 1.0, 1.0, 0.9), false, 2.0)
+
+
+func _draw_grid() -> void:
 	var color := Color(1.0, 0.6, 0.3, 0.6)
 	for pair: Array in [[_source_rect, _source_frames], [_result_rect, _result_frames]]:
 		var rect: TextureRect = pair[0]
@@ -246,6 +291,11 @@ func _draw_overlay() -> void:
 		for i in range(1, frames.y):
 			var y := area.position.y + area.size.y * i / frames.y
 			_overlay.draw_line(Vector2(area.position.x, y), Vector2(area.end.x, y), color)
+
+
+## Room left around the content when fitting: less in small panes.
+func _margin() -> float:
+	return clampf(minf(size.x, size.y) * 0.05, 4.0, 16.0)
 
 
 func _content_size(at_zoom: int) -> Vector2:
@@ -299,7 +349,7 @@ static func _frame_texture(sheet: Texture2D, grid: Vector2i, index: int) -> Atla
 
 func _layout() -> void:
 	if _auto_fit and size.x > 0.0 and not _shown().is_empty():
-		var room := size - Vector2(GAP, GAP) * 2.0
+		var room := size - Vector2.ONE * _margin() * 2.0
 		var content1 := _content_size(1)
 		var fitting := clampi(floori(minf(room.x / maxf(content1.x, 1.0), room.y / maxf(content1.y, 1.0))), 1, MAX_ZOOM)
 		if fitting != zoom:

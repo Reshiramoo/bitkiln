@@ -7,12 +7,14 @@ const ContextMenu := preload("editor/context_menu.gd")
 const PaletteImporter := preload("editor/palette_importer.gd")
 const RecipeInspector := preload("editor/recipe_inspector.gd")
 const PaletteDock := preload("editor/palette_dock.gd")
+const OpInspector := preload("editor/op_inspector.gd")
 
 var _library: Library
 var _dock: KilnDock
 var _context_menu: ContextMenu
 var _importer: PaletteImporter
 var _inspector: RecipeInspector
+var _op_inspector: OpInspector
 var _palette_dock: PaletteDock
 var _refresh_queued := false
 
@@ -26,6 +28,8 @@ func _enter_tree() -> void:
 	add_import_plugin(_importer)
 	_inspector = RecipeInspector.new()
 	add_inspector_plugin(_inspector)
+	_op_inspector = OpInspector.new()
+	add_inspector_plugin(_op_inspector)
 	_dock = KilnDock.new()
 	_dock.setup(self, _library)
 	add_dock(_dock)
@@ -69,6 +73,7 @@ func _exit_tree() -> void:
 	_dock.queue_free()
 	remove_dock(_palette_dock)
 	_palette_dock.queue_free()
+	remove_inspector_plugin(_op_inspector)
 	remove_inspector_plugin(_inspector)
 	remove_import_plugin(_importer)
 
