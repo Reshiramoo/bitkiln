@@ -4,7 +4,8 @@ class_name BitKilnQuantize
 extends BitKilnOp
 ## Snaps every color to the nearest color of a palette, optionally with ordered
 ## (Bayer) dithering. Good for cleaning up art that was painted or scaled with soft
-## brushes, and for keeping effects like glows inside your game's palette.
+## brushes, and for keeping effects like glows inside your game's palette. For colors
+## picked from the image, error diffusion or dithered transparency, use [BitKilnDither].
 
 enum Dither {
 	NONE, ## Each pixel takes its nearest palette color.

@@ -2,7 +2,7 @@
 
 **Inherits:** [BitKilnOp](BitKilnOp.md)
 
-Snaps every color to the nearest color of a palette, optionally with ordered (Bayer) dithering. Good for cleaning up art that was painted or scaled with soft brushes, and for keeping effects like glows inside your game's palette.
+Snaps every color to the nearest color of a palette, optionally with ordered (Bayer) dithering. Good for cleaning up art that was painted or scaled with soft brushes, and for keeping effects like glows inside your game's palette. For colors picked from the image, error diffusion or dithered transparency, use [BitKilnDither](BitKilnDither.md).
 
 ## Properties
 
